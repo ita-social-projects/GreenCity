@@ -1166,6 +1166,7 @@ class HabitAssignServiceImplTest {
         habitAssign.getUser().setId(userId);
         habitAssign.setDuration(14);
         habitAssign.setWorkingDays(0);
+        habitAssign.setStatus(HabitAssignStatus.INPROGRESS);
 
         HabitAssignVO habitAssignVO = ModelUtils.getHabitAssignVO();
 

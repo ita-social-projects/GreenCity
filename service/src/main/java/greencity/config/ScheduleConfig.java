@@ -4,7 +4,6 @@ import greencity.client.RestClient;
 import greencity.dto.user.UserVO;
 import greencity.entity.HabitAssign;
 import greencity.entity.User;
-import greencity.enums.HabitAssignStatus;
 import greencity.message.SendHabitNotification;
 import greencity.repository.HabitAssignRepo;
 import greencity.repository.RatingStatisticsRepo;
@@ -113,7 +112,7 @@ public class ScheduleConfig {
         habitsInProgress.forEach(h -> {
             if (h.getCreateDate().plusDays(h.getDuration().longValue()).isBefore(now)) {
                 log.info("Habit status is expired from {}. Count of habits {}", now, habitsInProgress.size());
-                h.setStatus(HabitAssignStatus.EXPIRED);
+                h.expire();
             }
         });
     }

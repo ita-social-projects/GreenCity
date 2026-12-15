@@ -75,7 +75,7 @@ public class HabitInvitationServiceImpl implements HabitInvitationService {
                 ErrorMessage.HABIT_ASSIGN_NOT_FOUND_BY_ID + invitation.getInviteeHabitAssign().getId()));
 
         if (habitAssign.getStatus().equals(HabitAssignStatus.REQUESTED)) {
-            habitAssign.setStatus(HabitAssignStatus.INPROGRESS);
+            habitAssign.acceptInvitation();
             habitAssignRepo.save(habitAssign);
         }
     }
