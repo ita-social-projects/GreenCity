@@ -1,7 +1,8 @@
 package greencity.service;
 
 import static greencity.utils.SpecificationUtils.setValueIfNotEmpty;
-import greencity.achievement.AchievementCalculation;
+import greencity.gamification.UserActivity;
+import greencity.gamification.UserActivityEvent;
 import greencity.client.RestClient;
 import greencity.client.UserRemoteClient;
 import greencity.constant.AppConstant;
@@ -31,21 +32,16 @@ import greencity.entity.EcoNews_;
 import greencity.entity.Tag;
 import greencity.entity.User;
 import greencity.entity.localization.TagTranslation;
-import greencity.enums.AchievementAction;
-import greencity.enums.AchievementCategoryType;
 import greencity.enums.NotificationType;
 import greencity.enums.Role;
 import greencity.enums.TagType;
 import greencity.mapping.PageableAdvancedDtoMapper;
-import greencity.rating.constant.RatingPointsNames;
-import greencity.repository.RatingPointsRepo;
 import greencity.exception.exceptions.BadRequestException;
 import greencity.exception.exceptions.NotFoundException;
 import greencity.exception.exceptions.NotSavedException;
 import greencity.filters.EcoNewsSearchSpecification;
 import greencity.filters.EcoNewsSpecification;
 import greencity.filters.SearchCriteria;
-import greencity.rating.RatingCalculation;
 import greencity.repository.EcoNewsRepo;
 import greencity.repository.UserRepo;
 import jakarta.persistence.criteria.CriteriaBuilder;
@@ -60,6 +56,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.modelmapper.ModelMapper;
 import org.modelmapper.TypeToken;
 import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -89,13 +86,11 @@ public class EcoNewsServiceImpl implements EcoNewsService {
     private final ModelMapper modelMapper;
     private final TagsService tagService;
     private final UserRemoteClient userRemoteClient;
-    private final AchievementCalculation achievementCalculation;
-    private final RatingCalculation ratingCalculation;
+    private final ApplicationEventPublisher eventPublisher;
     private final List<String> languageCode = List.of("en", "uk");
     private final UserService userService;
     private final UserRepo userRepo;
     private final UserNotificationService userNotificationService;
-    private final RatingPointsRepo ratingPointsRepo;
     private final PageableAdvancedDtoMapper<EcoNewsGenericDto> pageableAdvancedDtoMapper;
 
     private static final String ECO_NEWS_TITLE = "title";
@@ -113,9 +108,7 @@ public class EcoNewsServiceImpl implements EcoNewsService {
         MultipartFile image, String email) {
         EcoNews toSave = genericSave(addEcoNewsDtoRequest, image, email);
         UserVO userVO = userService.findById(toSave.getAuthor().getId());
-        achievementCalculation
-            .calculateAchievement(userVO, AchievementCategoryType.CREATE_NEWS, AchievementAction.ASSIGN);
-        ratingCalculation.ratingCalculation(ratingPointsRepo.findByNameOrThrow(RatingPointsNames.CREATE_NEWS), userVO);
+        eventPublisher.publishEvent(UserActivityEvent.of(userVO, UserActivity.ECO_NEWS_CREATED));
         userNotificationService.createNewNotification(userVO, NotificationType.ECONEWS_CREATED, toSave.getId(),
             toSave.getTitle());
         return modelMapper.map(toSave, AddEcoNewsDtoResponse.class);
@@ -130,9 +123,7 @@ public class EcoNewsServiceImpl implements EcoNewsService {
         EcoNews toSave = genericSave(addEcoNewsDtoRequest, image, email);
         final EcoNewsGenericDto ecoNewsDto = modelMapper.map(toSave, EcoNewsGenericDto.class);
         UserVO user = userService.findNotDeactivatedByEmail(email);
-        ratingCalculation.ratingCalculation(ratingPointsRepo.findByNameOrThrow(RatingPointsNames.CREATE_NEWS), user);
-        achievementCalculation.calculateAchievement(user,
-            AchievementCategoryType.CREATE_NEWS, AchievementAction.ASSIGN);
+        eventPublisher.publishEvent(UserActivityEvent.of(user, UserActivity.ECO_NEWS_CREATED));
         return ecoNewsDto;
     }
 
@@ -244,10 +235,7 @@ public class EcoNewsServiceImpl implements EcoNewsService {
         if (user.getRole() != Role.ROLE_ADMIN && !user.getId().equals(ecoNews.getAuthor().getId())) {
             throw new BadRequestException(ErrorMessage.USER_HAS_NO_PERMISSION);
         }
-        ratingCalculation.ratingCalculation(ratingPointsRepo.findByNameOrThrow(RatingPointsNames.UNDO_CREATE_NEWS),
-            user);
-        achievementCalculation.calculateAchievement(user,
-            AchievementCategoryType.CREATE_NEWS, AchievementAction.DELETE);
+        eventPublisher.publishEvent(UserActivityEvent.of(user, UserActivity.ECO_NEWS_DELETED));
 
         ecoNewsRepo.deleteById(ecoNews.getId());
     }
@@ -724,9 +712,7 @@ public class EcoNewsServiceImpl implements EcoNewsService {
 
         if (userLiked) {
             ecoNews.getUsersLikedNews().removeIf(user -> user.getId().equals(userVO.getId()));
-            achievementCalculation.calculateAchievement(userVO, AchievementCategoryType.LIKE_NEWS,
-                AchievementAction.DELETE);
-            ratingCalculation.ratingCalculation(ratingPointsRepo.findByNameOrThrow("UNDO_LIKE_NEWS"), userVO);
+            eventPublisher.publishEvent(UserActivityEvent.of(userVO, UserActivity.ECO_NEWS_UNLIKED));
 
             if (econewsAuthor != null) {
                 userNotificationService.removeActionUserFromNotification(
@@ -778,9 +764,7 @@ public class EcoNewsServiceImpl implements EcoNewsService {
         sendNotification(ecoNews, userVO, isLiked);
 
         ecoNews.getUsersLikedNews().add(modelMapper.map(userVO, User.class));
-        achievementCalculation.calculateAchievement(userVO,
-            AchievementCategoryType.LIKE_NEWS, AchievementAction.ASSIGN);
-        ratingCalculation.ratingCalculation(ratingPointsRepo.findByNameOrThrow("LIKE_NEWS"), userVO);
+        eventPublisher.publishEvent(UserActivityEvent.of(userVO, UserActivity.ECO_NEWS_LIKED));
 
         return modelMapper.map(ecoNews, EcoNewsDto.class);
     }

@@ -2,7 +2,6 @@ package greencity.service;
 
 import greencity.ModelUtils;
 import greencity.TestConst;
-import greencity.achievement.AchievementCalculation;
 import greencity.client.RestClient;
 import greencity.client.UserRemoteClient;
 import greencity.constant.AppConstant;
@@ -27,9 +26,6 @@ import greencity.dto.user.UserVO;
 import greencity.entity.EcoNews;
 import greencity.entity.Tag;
 import greencity.entity.User;
-import greencity.entity.RatingPoints;
-import greencity.enums.AchievementAction;
-import greencity.enums.AchievementCategoryType;
 import greencity.enums.NotificationType;
 import greencity.enums.TagType;
 import greencity.exception.exceptions.BadRequestException;
@@ -39,9 +35,9 @@ import greencity.filters.EcoNewsSpecification;
 import greencity.filters.SearchCriteria;
 import greencity.mapping.EcoNewsGenericDtoMapper;
 import greencity.mapping.PageableAdvancedDtoMapper;
-import greencity.rating.RatingCalculation;
+import greencity.gamification.UserActivity;
+import greencity.gamification.UserActivityEvent;
 import greencity.repository.EcoNewsRepo;
-import greencity.repository.RatingPointsRepo;
 import greencity.repository.UserRepo;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Join;
@@ -73,6 +69,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.modelmapper.ModelMapper;
 import org.modelmapper.TypeToken;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -120,11 +117,7 @@ class EcoNewsServiceImplTest {
     @Mock
     private UserRepo userRepo;
     @Mock
-    private RatingCalculation ratingCalculation;
-    @Mock
-    private AchievementCalculation achievementCalculation;
-    @Mock
-    private RatingPointsRepo ratingPointsRepo;
+    private ApplicationEventPublisher eventPublisher;
     @Mock
     private UserNotificationService userNotificationService;
     @Mock
@@ -791,9 +784,7 @@ class EcoNewsServiceImplTest {
         ecoNewsWithAuthor.setAuthor(User.builder()
             .id(targetUserVO.getId())
             .build());
-        RatingPoints ratingPoints = RatingPoints.builder().id(1L).name("LIKE_NEWS").points(1).build();
 
-        when(ratingPointsRepo.findByNameOrThrow("LIKE_NEWS")).thenReturn(ratingPoints);
         when(modelMapper.map(actionUserVO, User.class)).thenReturn(actionUser);
         when(ecoNewsRepo.save(any(EcoNews.class))).thenReturn(ecoNewsWithAuthor);
         when(ecoNewsRepo.findById(anyLong())).thenReturn(Optional.of(ecoNewsWithAuthor));
@@ -804,10 +795,8 @@ class EcoNewsServiceImplTest {
 
         verify(userNotificationService, times(1)).createOrUpdateLikeNotification(
             any(LikeNotificationDto.class));
-        verify(achievementCalculation, times(1)).calculateAchievement(actionUserVO,
-            AchievementCategoryType.LIKE_NEWS, AchievementAction.ASSIGN);
-        verify(ratingCalculation, times(1))
-            .ratingCalculation(ratingPoints, actionUserVO);
+        verify(eventPublisher, times(1))
+            .publishEvent(UserActivityEvent.of(actionUserVO, UserActivity.ECO_NEWS_LIKED));
     }
 
     @Test
@@ -831,20 +820,16 @@ class EcoNewsServiceImplTest {
             .usersLikedNews(new HashSet<>(Set.of(action)))
             .build();
         EcoNewsVO ecoNewsVO = mapper.map(news, EcoNewsVO.class);
-        RatingPoints ratingPoints = RatingPoints.builder().id(2L).name("UNDO_LIKE_NEWS").points(-1).build();
         ecoNewsVO.setUsersLikedNews(new HashSet<>(ecoNewsVO.getUsersLikedNews()));
 
         when(ecoNewsRepo.findById(anyLong())).thenReturn(Optional.of(news));
         when(modelMapper.map(any(EcoNews.class), eq(EcoNewsVO.class))).thenReturn(ecoNewsVO);
-        when(ratingPointsRepo.findByNameOrThrow("UNDO_LIKE_NEWS")).thenReturn(ratingPoints);
         ecoNewsService.like(userVO, news.getId());
 
         assertTrue(ecoNewsVO.getUsersLikedNews().contains(actionUser));
 
-        verify(achievementCalculation, times(1))
-            .calculateAchievement(actionUser, AchievementCategoryType.LIKE_NEWS, AchievementAction.DELETE);
-        verify(ratingCalculation, times(1))
-            .ratingCalculation(ratingPoints, actionUser);
+        verify(eventPublisher, times(1))
+            .publishEvent(UserActivityEvent.of(actionUser, UserActivity.ECO_NEWS_UNLIKED));
     }
 
     @Test
