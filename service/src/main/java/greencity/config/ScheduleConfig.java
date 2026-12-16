@@ -1,6 +1,10 @@
 package greencity.config;
 
 import greencity.client.RestClient;
+import greencity.config.notification.DailyNotificationStrategy;
+import greencity.config.notification.HabitNotificationStrategy;
+import greencity.config.notification.MonthlyNotificationStrategy;
+import greencity.config.notification.WeeklyNotificationStrategy;
 import greencity.dto.user.UserVO;
 import greencity.entity.HabitAssign;
 import greencity.entity.User;
@@ -16,7 +20,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.time.ZonedDateTime;
 import java.util.List;
-import static greencity.enums.EmailNotification.*;
 
 /**
  * Config for scheduling.
@@ -32,6 +35,10 @@ public class ScheduleConfig {
     private final HabitAssignRepo habitAssignRepo;
     private final RatingStatisticsRepo ratingStatisticsRepo;
     private final RestClient restClient;
+
+    private static final HabitNotificationStrategy DAILY = new DailyNotificationStrategy();
+    private static final HabitNotificationStrategy WEEKLY = new WeeklyNotificationStrategy();
+    private static final HabitNotificationStrategy MONTHLY = new MonthlyNotificationStrategy();
 
     /**
      * Invoke {@link SendHabitNotification} from EmailMessageReceiver to send email
@@ -50,6 +57,12 @@ public class ScheduleConfig {
         }
     }
 
+    private void notifyUsers(HabitNotificationStrategy strategy) {
+        List<UserVO> users = strategy.findRecipients(restClient);
+        sendHabitNotificationIfNeed(users);
+        log.info("Habit notification sent at {} to {} users", LocalDateTime.now(), users.size());
+    }
+
     /**
      * Every day at 19:00 sends notifications about not marked habits to users with
      * field {@link greencity.enums.EmailNotification} equal to IMMEDIATELY or
@@ -57,10 +70,7 @@ public class ScheduleConfig {
      */
     @Scheduled(cron = "0 0 19 * * ?", zone = "Europe/Kiev")
     void sendHabitNotificationEveryDay() {
-        List<UserVO> users = restClient.findAllByEmailNotification(IMMEDIATELY);
-        users.addAll(restClient.findAllByEmailNotification(DAILY));
-        sendHabitNotificationIfNeed(users);
-        log.info("Notification sent at {} about not marked habits to {} users", LocalDateTime.now(), users.size());
+        notifyUsers(DAILY);
     }
 
     /**
@@ -69,9 +79,7 @@ public class ScheduleConfig {
      */
     @Scheduled(cron = "0 0 19 * * FRI", zone = "Europe/Kiev")
     void sendHabitNotificationEveryWeek() {
-        List<UserVO> users = restClient.findAllByEmailNotification(WEEKLY);
-        sendHabitNotificationIfNeed(users);
-        log.info("Notification sent at {} about not marked habits to {} users", LocalDateTime.now(), users.size());
+        notifyUsers(WEEKLY);
     }
 
     /**
@@ -81,9 +89,7 @@ public class ScheduleConfig {
      */
     @Scheduled(cron = "0 0 19 25 * ?", zone = "Europe/Kiev")
     void sendHabitNotificationEveryMonth() {
-        List<UserVO> users = restClient.findAllByEmailNotification(MONTHLY);
-        sendHabitNotificationIfNeed(users);
-        log.info("Habit notifications has been sent to {} users", users.size());
+        notifyUsers(MONTHLY);
     }
 
     /**
