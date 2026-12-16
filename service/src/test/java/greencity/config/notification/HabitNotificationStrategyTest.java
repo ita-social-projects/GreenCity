@@ -5,8 +5,12 @@ import greencity.dto.user.UserVO;
 import greencity.enums.EmailNotification;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 class HabitNotificationStrategyTest {
@@ -34,5 +38,31 @@ class HabitNotificationStrategyTest {
         when(restClient.findAllByEmailNotification(EmailNotification.MONTHLY)).thenReturn(List.of(second));
 
         assertEquals(List.of(second), new MonthlyNotificationStrategy().findRecipients(restClient));
+    }
+
+    @Test
+    void dailyStrategyReturnsEmptyListWhenNoSubscribersTest() {
+        when(restClient.findAllByEmailNotification(EmailNotification.IMMEDIATELY)).thenReturn(List.of());
+        when(restClient.findAllByEmailNotification(EmailNotification.DAILY)).thenReturn(List.of());
+
+        assertTrue(new DailyNotificationStrategy().findRecipients(restClient).isEmpty());
+    }
+
+    @Test
+    void dailyStrategyDoesNotModifyImmutableListFromClientTest() {
+        when(restClient.findAllByEmailNotification(EmailNotification.IMMEDIATELY)).thenReturn(List.of(first));
+        when(restClient.findAllByEmailNotification(EmailNotification.DAILY)).thenReturn(List.of(second));
+
+        assertDoesNotThrow(() -> new DailyNotificationStrategy().findRecipients(restClient));
+    }
+
+    @Test
+    void weeklyStrategyAsksOnlyForWeeklyUsersTest() {
+        when(restClient.findAllByEmailNotification(EmailNotification.WEEKLY)).thenReturn(List.of(first));
+
+        new WeeklyNotificationStrategy().findRecipients(restClient);
+
+        verify(restClient).findAllByEmailNotification(EmailNotification.WEEKLY);
+        verifyNoMoreInteractions(restClient);
     }
 }
