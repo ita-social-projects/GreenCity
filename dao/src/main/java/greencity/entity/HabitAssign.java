@@ -1,6 +1,9 @@
 package greencity.entity;
 
+import greencity.entity.state.HabitAssignState;
+import greencity.entity.state.HabitAssignStates;
 import greencity.enums.HabitAssignStatus;
+import greencity.exception.exceptions.IllegalHabitAssignStateException;
 import jakarta.persistence.JoinColumn;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -93,4 +96,68 @@ public class HabitAssign {
 
     @OneToMany(mappedBy = "inviteeHabitAssign", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<HabitInvitation> invitationsReceived;
+
+    /**
+     * Marks one more day of the habit as done. Allowed only for habits in progress;
+     * the habit becomes acquired when its duration is reached.
+     */
+    public void enroll() {
+        currentState().enroll(this);
+    }
+
+    /**
+     * Cancels a previously marked day. Allowed for habits in progress and acquired
+     * habits (an acquired habit returns to progress).
+     */
+    public void unenroll() {
+        currentState().unenroll(this);
+    }
+
+    /**
+     * Accepts an invitation to the habit. Allowed only for requested habits.
+     */
+    public void acceptInvitation() {
+        currentState().acceptInvitation(this);
+    }
+
+    /**
+     * Cancels the habit. Allowed only for habits in progress.
+     */
+    public void cancel() {
+        currentState().cancel(this);
+    }
+
+    /**
+     * Marks the habit as expired. Allowed only for habits in progress.
+     */
+    public void expire() {
+        currentState().expire(this);
+    }
+
+    /**
+     * Changes the status through the corresponding life cycle operation, so that
+     * only valid transitions are possible.
+     *
+     * @param target requested status.
+     * @throws IllegalHabitAssignStateException if the transition is not allowed.
+     */
+    public void changeStatusTo(HabitAssignStatus target) {
+        if (target == null) {
+            throw new IllegalHabitAssignStateException("Target status must not be null");
+        }
+        if (target == status) {
+            return;
+        }
+        switch (target) {
+            case INPROGRESS -> acceptInvitation();
+            case CANCELLED -> cancel();
+            case EXPIRED -> expire();
+            default -> throw new IllegalHabitAssignStateException(
+                "Status " + target + " cannot be set directly, current status is " + status);
+        }
+    }
+
+    private HabitAssignState currentState() {
+        return HabitAssignStates.of(status);
+    }
 }

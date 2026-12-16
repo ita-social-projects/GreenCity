@@ -1,7 +1,6 @@
 package greencity.service;
 
 import greencity.ModelUtils;
-import greencity.achievement.AchievementCalculation;
 import greencity.constant.AppConstant;
 import greencity.constant.ErrorMessage;
 import greencity.dto.PageableAdvancedDto;
@@ -35,7 +34,6 @@ import greencity.entity.HabitTranslation;
 import greencity.entity.ToDoListItem;
 import greencity.entity.User;
 import greencity.entity.UserToDoListItem;
-import greencity.entity.RatingPoints;
 import greencity.entity.localization.ToDoListItemTranslation;
 import greencity.enums.HabitAssignStatus;
 import greencity.enums.NotificationType;
@@ -50,7 +48,8 @@ import greencity.exception.exceptions.UserAlreadyHasMaxNumberOfActiveHabitAssign
 import greencity.exception.exceptions.UserHasNoFriendWithIdException;
 import greencity.exception.exceptions.UserHasNoPermissionToAccessException;
 import greencity.exception.exceptions.UserHasReachedOutOfEnrollRange;
-import greencity.rating.RatingCalculation;
+import greencity.gamification.UserActivity;
+import greencity.gamification.UserActivityEvent;
 import greencity.repository.CustomToDoListItemRepo;
 import greencity.repository.HabitAssignRepo;
 import greencity.repository.HabitInvitationRepo;
@@ -60,12 +59,13 @@ import greencity.repository.ToDoListItemRepo;
 import greencity.repository.ToDoListItemTranslationRepo;
 import greencity.repository.UserRepo;
 import greencity.repository.UserToDoListItemRepo;
-import greencity.repository.RatingPointsRepo;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.modelmapper.ModelMapper;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -97,6 +97,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -124,8 +125,6 @@ class HabitAssignServiceImplTest {
     @Mock
     private HabitStatusCalendarRepo habitStatusCalendarRepo;
     @Mock
-    private RatingPointsRepo ratingPointsRepo;
-    @Mock
     private HabitStatusCalendarService habitStatusCalendarService;
     @Mock
     private ModelMapper modelMapper;
@@ -148,9 +147,7 @@ class HabitAssignServiceImplTest {
     @Mock
     HabitInvitationRepo habitInvitationRepo;
     @Mock
-    private RatingCalculation ratingCalculation;
-    @Mock
-    private AchievementCalculation achievementCalculation;
+    private ApplicationEventPublisher eventPublisher;
 
     private static final ZonedDateTime zonedDateTime = ZonedDateTime.now();
 
@@ -647,10 +644,7 @@ class HabitAssignServiceImplTest {
         List<HabitStatusCalendar> list = new ArrayList<>();
         list.add(habitStatusCalendar);
         habitAssign.setHabitStatusCalendars(list);
-        RatingPoints ratingPoints =
-            RatingPoints.builder().id(1L).name("UNDO_DAYS_OF_HABIT_IN_PROGRESS").points(-1).build();
 
-        when(ratingPointsRepo.findByNameOrThrow("UNDO_DAYS_OF_HABIT_IN_PROGRESS")).thenReturn(ratingPoints);
         when(habitAssignRepo.findById(habitAssignId))
             .thenReturn(Optional.of(habitAssign));
         when(habitStatusCalendarRepo.findHabitStatusCalendarByEnrollDateAndHabitAssign(date, habitAssign))
@@ -664,6 +658,10 @@ class HabitAssignServiceImplTest {
         verify(habitStatusCalendarRepo).findHabitStatusCalendarByEnrollDateAndHabitAssign(date, habitAssign);
         verify(habitStatusCalendarRepo).delete(habitStatusCalendar);
         verify(habitAssignRepo).save(habitAssign);
+        ArgumentCaptor<UserActivityEvent> event = ArgumentCaptor.forClass(UserActivityEvent.class);
+        verify(eventPublisher).publishEvent(event.capture());
+        assertEquals(UserActivity.HABIT_DAY_UNENROLLED, event.getValue().activity());
+        assertEquals(habitAssign.getHabit().getId(), event.getValue().habitId());
     }
 
     @Test
@@ -743,10 +741,7 @@ class HabitAssignServiceImplTest {
         HabitAssign habitAssignForDelete = ModelUtils.getHabitAssign();
         habitAssignForDelete.getUser().setId(userId);
         habitAssignForDelete.setWorkingDays(10);
-        RatingPoints ratingPoints =
-            RatingPoints.builder().id(1L).name("UNDO_DAYS_OF_HABIT_IN_PROGRESS").points(-1).build();
 
-        when(ratingPointsRepo.findByNameOrThrow("UNDO_DAYS_OF_HABIT_IN_PROGRESS")).thenReturn(ratingPoints);
         when(habitAssignRepo.findById(habitAssignId)).thenReturn(Optional.of(habitAssignForDelete));
         when(userService.findById(any())).thenReturn(getUserVO());
 
@@ -755,6 +750,10 @@ class HabitAssignServiceImplTest {
         verify(userToDoListItemRepo).deleteToDoListItemsByHabitAssignId(habitAssignId);
         verify(customToDoListItemRepo).deleteCustomToDoListItemsByHabitId(habitId);
         verify(habitAssignRepo).delete(habitAssignForDelete);
+        ArgumentCaptor<UserActivityEvent> event = ArgumentCaptor.forClass(UserActivityEvent.class);
+        verify(eventPublisher, times(10)).publishEvent(event.capture());
+        assertTrue(event.getAllValues().stream()
+            .allMatch(e -> e.activity() == UserActivity.HABIT_DAY_UNENROLLED));
     }
 
     @Test
@@ -1167,11 +1166,10 @@ class HabitAssignServiceImplTest {
         habitAssign.getUser().setId(userId);
         habitAssign.setDuration(14);
         habitAssign.setWorkingDays(0);
+        habitAssign.setStatus(HabitAssignStatus.INPROGRESS);
 
         HabitAssignVO habitAssignVO = ModelUtils.getHabitAssignVO();
-        RatingPoints ratingPoints = RatingPoints.builder().id(1L).name("DAYS_OF_HABIT_IN_PROGRESS").points(1).build();
 
-        when(ratingPointsRepo.findByNameOrThrow("DAYS_OF_HABIT_IN_PROGRESS")).thenReturn(ratingPoints);
         when(habitAssignRepo.findById(habitAssignId)).thenReturn(Optional.of(habitAssign));
         when(modelMapper.map(habitAssign, HabitAssignVO.class)).thenReturn(habitAssignVO);
         when(habitStatusCalendarService
@@ -1193,6 +1191,10 @@ class HabitAssignServiceImplTest {
         verify(modelMapper).map(translation, HabitDto.class);
         verify(userToDoListItemRepo)
             .getAllAssignedToDoListItemsFull(habitAssignId);
+        ArgumentCaptor<UserActivityEvent> event = ArgumentCaptor.forClass(UserActivityEvent.class);
+        verify(eventPublisher).publishEvent(event.capture());
+        assertEquals(UserActivity.HABIT_DAY_ENROLLED, event.getValue().activity());
+        assertEquals(habit.getId(), event.getValue().habitId());
     }
 
     @Test
